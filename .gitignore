@@ -1,0 +1,12 @@
+# Caché y estado local de wrangler (incluye datos de la cuenta de Cloudflare)
+.wrangler/
+
+# Secretos y variables locales
+.dev.vars
+.env*
+
+# Dependencias
+node_modules/
+
+# Configuración local de Claude (rutas de esta máquina)
+.claude/

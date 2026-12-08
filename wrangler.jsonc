@@ -1,0 +1,11 @@
+// Despliegue en Cloudflare Workers como sitio estático: solo se sirve index.html.
+// Publicar:  npx wrangler deploy     ·     Probar en local:  npx wrangler dev
+{
+  "name": "primes",
+  "compatibility_date": "2026-12-01",
+  "send_metrics": false,   // sin telemetría de uso de wrangler
+  "assets": {
+    // La página vive en la raíz del proyecto; .assetsignore deja fuera todo lo que no es la página.
+    "directory": "."
+  }
+}
