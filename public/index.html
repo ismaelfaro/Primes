@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Primes · variable-turn spiral</title>
+<meta name="description" content="Interactive art piece: up to one million prime numbers drawn on a variable-turn Ulam spiral or a polar spiral, rendered with WebGL.">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<script>
+// Start without controls (#clean, ?clean or #ui=0). Decided before first paint so the panel never flashes.
+(() => {
+  const h = new URLSearchParams(location.hash.slice(1)), s = new URLSearchParams(location.search);
+  const on = p => p.has('clean') && p.get('clean') !== '0';
+  if (h.has('ui') ? h.get('ui') === '0' : on(h) || on(s)) document.body.classList.add('bare', 'idle');
+})();
+</script>
+
+<canvas id="c" role="img" aria-label="Prime numbers drawn as dots on a spiral"></canvas>
+
+<canvas id="diff" hidden aria-hidden="true"></canvas>
+
+<nav id="tabs" class="seg" role="radiogroup" aria-label="View">
+  <label><input type="radio" name="tab" value="spiral"><span>Spiral</span></label>
+  <label><input type="radio" name="tab" value="search"><span>Prime search</span></label>
+</nav>
+
+<div id="lab" hidden>
+  <canvas id="labC" role="img" aria-label="Animated views of how primes are found"></canvas>
+  <div id="labBar">
+    <select id="vizSel" aria-label="Visualization">
+      <optgroup label="Finding primes">
+        <option value="sieve">Sieve of Eratosthenes</option>
+        <option value="count">Counting the primes</option>
+        <option value="gaps">Gaps between primes</option>
+      </optgroup>
+      <optgroup label="Hidden biases">
+        <option value="race">The prime race · Chebyshev</option>
+        <option value="digits">Last digits · Lemke Oliver &amp; Soundararajan 2016</option>
+        <option value="goldbach">Goldbach's comet</option>
+      </optgroup>
+      <optgroup label="Research frontier">
+        <option value="zeta">Zeta zeros · Riemann</option>
+        <option value="crystal">Primes as a crystal · Torquato 2018</option>
+        <option value="satotate">Sato–Tate · Taylor et al. 2011</option>
+        <option value="gauss">Gaussian primes · Green &amp; Sawhney 2024</option>
+        <option value="partitions">Partitions detect primes · Ono 2024</option>
+        <option value="progressions">Prime progressions · Green &amp; Tao 2004</option>
+      </optgroup>
+    </select>
+    <button class="chip" id="labPlay" type="button">Pause</button>
+    <button class="chip" id="labAgain" type="button">Restart</button>
+    <label class="k" id="labColsRow">columns <input id="labCols" type="range" min="6" max="210" step="1"><span id="labColsVal"></span></label>
+  </div>
+</div>
+
+<div id="hud">
+  <div id="hudRead" aria-hidden="true">
+    <div class="k" id="hudK"></div>
+    <div class="v" id="hudV"></div>
+    <div class="s" id="hudS"></div>
+  </div>
+  <div class="t" id="hudT">Ismael Faro, Prime Visual Exploration</div>
+</div>
+
+<div id="ring" hidden></div>
+<div id="tip" hidden></div>
+
+<button type="button" class="reveal" id="reveal" aria-label="Show controls" title="Show controls (H)">
+  <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+</button>
+
+<aside id="panel" aria-label="Controls">
+  <header>
+    <h1>Primes</h1>
+    <p class="sub">Variable-turn spiral · up to 1,000,000 primes</p>
+  </header>
+
+  <section>
+    <h2>Dots</h2>
+    <div class="row"><label for="count">Number of primes</label><span class="val" id="countVal"></span></div>
+    <input id="count" type="range" min="0" max="1" step="0.001">
+    <div class="chips" id="counts" role="group" aria-label="Common counts"></div>
+    <div class="row"><label for="size">Size</label><span class="val" id="sizeVal"></span></div>
+    <input id="size" type="range" min="-2" max="5.6" step="0.01">
+    <div class="row"><label for="alpha">Opacity</label><span class="val" id="alphaVal"></span></div>
+    <input id="alpha" type="range" min="0.05" max="1" step="0.01">
+    <div class="row">
+      <label for="color">Color</label>
+      <select id="color">
+        <option value="uniform">Uniform</option>
+        <option value="order">By order</option>
+        <option value="digit">By last digit</option>
+        <option value="twins">Twin primes</option>
+        <option value="speed">By speed</option>
+      </select>
+    </div>
+    <div class="legend" id="legend"></div>
+    <div class="row"><label for="trail">Trail</label><span class="val" id="trailVal"></span></div>
+    <input id="trail" type="range" min="0" max="1" step="0.01">
+  </section>
+
+  <section>
+    <h2>Spiral</h2>
+    <div class="seg" role="radiogroup" aria-label="Spiral type">
+      <label><input type="radio" name="mode" value="ulam"><span>Ulam</span></label>
+      <label><input type="radio" name="mode" value="polar"><span>Polar</span></label>
+    </div>
+    <p class="hint" id="modeHint"></p>
+
+    <div class="row">
+      <label for="angleNum" id="angleLabel"></label>
+      <span class="val"><input class="num" id="angleNum" type="text" inputmode="decimal" autocomplete="off" spellcheck="false">°</span>
+    </div>
+    <input id="angle" type="range" min="0" max="360" step="0.01" aria-labelledby="angleLabel">
+
+    <div class="row">
+      <label for="fine">Fine tuning</label>
+      <span class="val" id="fineVal"></span>
+    </div>
+    <div class="fine"><input id="fine" type="range" min="-1" max="1" step="0.002" value="0"></div>
+
+    <div class="chips" id="presets" role="group" aria-label="Starting angles"></div>
+
+    <div class="row" id="radialRow">
+      <span class="lbl" id="radialLabel">Distance from center</span>
+      <div class="seg small" role="radiogroup" aria-labelledby="radialLabel">
+        <label><input type="radio" name="radial" value="sqrt"><span>√n</span></label>
+        <label><input type="radio" name="radial" value="lin"><span>n</span></label>
+      </div>
+    </div>
+
+    <div class="row">
+      <label for="speed">Animate the angle</label>
+      <span class="val" id="speedVal"></span>
+    </div>
+    <div class="anim">
+      <button type="button" class="icon" id="play" aria-pressed="false" aria-label="Animate the angle" title="Play / pause (Space)">
+        <svg class="go" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M4.5 2.5v11l9-5.5z" fill="currentColor"/></svg>
+        <svg class="pause" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M4 2.5h3v11H4zM9 2.5h3v11H9z" fill="currentColor"/></svg>
+      </button>
+      <input id="speed" type="range" step="0.01" aria-label="Animation speed">
+      <button type="button" class="icon" id="rev" aria-pressed="false" aria-label="Reverse direction" title="Reverse direction">
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3 5.5h9.5M10 3l2.5 2.5L10 8M13 10.5H3.5M6 8l-2.5 2.5L6 13" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+    </div>
+
+    <label class="chk"><input id="clock" type="checkbox"><span>Tie the angle to the clock</span></label>
+    <div id="clockRows">
+      <p class="hint">The angle follows the real date and time: it keeps its place through reloads and stays in sync across screens.</p>
+      <div class="row">
+        <label for="days">A full turn takes</label>
+        <span class="val"><input class="num short" id="days" type="text" inputmode="decimal" autocomplete="off" spellcheck="false"> days</span>
+      </div>
+      <div class="row">
+        <label for="start">Started</label>
+        <button type="button" class="link" id="startNow">Restart now</button>
+      </div>
+      <input class="date" id="start" type="datetime-local" step="1">
+      <p class="hint" id="clockInfo"></p>
+    </div>
+  </section>
+
+  <section>
+    <h2>View</h2>
+    <div class="row"><label for="rot">Rotation</label><span class="val" id="rotVal"></span></div>
+    <input id="rot" type="range" min="0" max="360" step="0.1">
+    <div class="row"><label for="spin">Auto-rotation</label><span class="val" id="spinVal"></span></div>
+    <div class="fine"><input id="spin" type="range" min="-1" max="1" step="0.005"></div>
+    <div class="row"><label for="zoom">Zoom</label><span class="val" id="zoomVal"></span></div>
+    <input id="zoom" type="range" min="-2" max="8" step="0.01">
+    <label class="chk"><input id="autofit" type="checkbox"><span>Auto-fit</span></label>
+    <label class="chk" id="anchorRow"><input id="anchor" type="checkbox"><span>Pin the center to the start of the spiral</span></label>
+  </section>
+
+  <section id="d3Section">
+    <h2>3D relief</h2>
+    <label class="chk"><input id="d3" type="checkbox"><span>Raise each dot by its speed</span></label>
+    <p class="hint">Height is how fast each dot moves as the angle changes: slow dots stay on the floor, fast ones rise.</p>
+    <div id="d3Rows">
+      <div class="row"><label for="tilt">Tilt</label><span class="val" id="tiltVal"></span></div>
+      <input id="tilt" type="range" min="0" max="90" step="0.5">
+      <div class="row"><label for="height">Height</label><span class="val" id="heightVal"></span></div>
+      <input id="height" type="range" min="0" max="2" step="0.01">
+      <div class="row"><label for="gamma">Height curve</label><span class="val" id="gammaVal"></span></div>
+      <input id="gamma" type="range" min="-2" max="2" step="0.01">
+      <p class="hint">Drag to orbit; hold Shift to pan. Auto-rotation spins the figure like a turntable.</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>Display</h2>
+    <label class="chk"><input id="dense" type="checkbox"><span>Dim dots where they pile up</span></label>
+    <label class="chk" id="pathRow"><input id="path" type="checkbox"><span>Draw the spiral path</span></label>
+    <label class="chk" id="diffRow"><input id="diffOn" type="checkbox"><span>Show the diffraction of the primes</span></label>
+    <label class="chk"><input id="hudOn" type="checkbox"><span>Show the angle on screen</span></label>
+    <label class="chk"><input id="titleOn" type="checkbox"><span>Show the title</span></label>
+  </section>
+
+  <footer>
+    <div class="btns">
+      <button type="button" class="btn" id="fs">Fullscreen <kbd>F</kbd></button>
+      <button type="button" class="btn" id="hide">Hide controls <kbd>H</kbd></button>
+      <button type="button" class="btn" id="png">Save PNG <kbd>S</kbd></button>
+      <button type="button" class="btn" id="reset">Reset view <kbd>R</kbd></button>
+    </div>
+    <details>
+      <summary>Keyboard and mouse shortcuts</summary>
+      <dl>
+        <dt>Space</dt><dd>play or pause the angle</dd>
+        <dt>← →</dt><dd>change the angle (Shift ×10, Alt ÷10)</dd>
+        <dt>↑ ↓</dt><dd>dot size</dd>
+        <dt>Q E</dt><dd>rotate the view</dd>
+        <dt>+ −</dt><dd>zoom</dd>
+        <dt>M</dt><dd>switch spiral</dd>
+        <dt>3</dt><dd>toggle the 3D relief</dd>
+        <dt>Drag</dt><dd>pan the view; in 3D, orbit (Shift to pan)</dd>
+        <dt>Wheel</dt><dd>zoom toward the cursor</dd>
+        <dt>Double-click</dt><dd>reset the view</dd>
+      </dl>
+    </details>
+    <button type="button" class="link" id="resetAll">Restore defaults</button>
+  </footer>
+</aside>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
