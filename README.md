@@ -1,6 +1,6 @@
 # Primes
 
-An interactive art piece: up to **one million prime numbers** drawn as dots on a spiral whose turning angle you can change, animate, or tie to the clock. It runs in the browser with WebGL, has no dependencies and no build step.
+An interactive art piece: up to **one million prime numbers** drawn as dots on a spiral whose turning angle you can change, animate, or tie to the clock. It runs in the browser with WebGL, has no dependencies and needs no build step.
 
 *Ismael Faro, Prime Visual Exploration.*
 
@@ -18,11 +18,11 @@ Color schemes: uniform, by order, by last digit (1/3/7/9), twin primes, and by s
 
 ### Prime search
 
-A second tab, next to the spiral, with twelve animated views:
+A second tab, next to the spiral, with thirteen views:
 
 - **Finding primes:** the sieve of Eratosthenes, counting the primes (π(x) against x / ln x and Li(x)), gaps between primes.
 - **Hidden biases:** the prime race (Chebyshev), last digits of consecutive primes (Lemke Oliver & Soundararajan), Goldbach's comet.
-- **Research frontier:** zeta zeros, primes as a crystal (Torquato), Sato–Tate, Gaussian primes (Green & Sawhney), partitions that detect primes (Craig, van Ittersum & Ono), primes in arithmetic progression (Green & Tao).
+- **Research frontier:** zeta zeros, primes as a crystal (Torquato), Sato–Tate, Gaussian primes (Green & Sawhney), partitions that detect primes (Craig, van Ittersum & Ono), primes in arithmetic progression (Green & Tao), and a static 3D prime-helix interference sieve where each prime coils around the number line through its multiples and interference peaks reveal the untouched "holes" (new primes).
 
 ## Running locally
 
@@ -35,6 +35,14 @@ npm run dev          # Cloudflare's local server (wrangler dev)
 ```
 
 Any static file server pointed at `public/` will also work.
+
+### Single file, no server
+
+```sh
+npm run build        # writes dist/primes.html
+```
+
+`dist/primes.html` is the whole piece in one file. It opens with a double-click and works offline. It is generated from `public/`, so edit the sources there and build again. It needs a browser with import maps (Safari 16.4+, Chrome 89+, Firefox 108+).
 
 ## Controls
 
@@ -97,7 +105,7 @@ https://<your-domain>/#clean&n=1000000
 | `px` / `py` | pan (px) | `v3` | 3D relief |
 | `fit` | auto-fit | `tilt` / `h` / `g` | 3D tilt, height, height curve |
 | `df` | diffraction spectrum, polar mode (`1`) | `tab` | visible tab: `spiral` / `search` |
-| `viz` | Prime search view: `sieve` `count` `gaps` `race` `digits` `goldbach` `zeta` `crystal` `satotate` `gauss` `partitions` `progressions` | `cols` | columns of the sieve (6–210) |
+| `viz` | Prime search view: `sieve` `count` `gaps` `race` `digits` `goldbach` `zeta` `crystal` `satotate` `gauss` `partitions` `progressions` `helix` | `cols` | columns of the sieve (6–210) |
 | `c` | pin center to spiral start | `ck` / `t0` / `a0` / `days` | clock mode, start time (ms), start angle, days per turn |
 
 </details>
@@ -126,12 +134,14 @@ public/                 everything that gets deployed
     renderer.js         WebGL / 2D drawing, viewport, view transform
     clock.js            clock mode
     diffraction.js      diffraction spectrum overlay
-    views.js            the twelve Prime search views (no DOM)
+    views.js            the thirteen Prime search views (no DOM)
     search.js           Prime search tab: canvas, loop and controls
     controls.js         panel wiring and UI sync
     pointer.js          pan/orbit/zoom and hover tooltip
     keyboard.js         shortcuts
+scripts/build.js        packs public/ into dist/primes.html
 test/model.test.js      Node tests for the DOM-free modules
+test/build.test.js      Node test for the standalone build
 wrangler.jsonc          Cloudflare Workers static-assets config
 ```
 
@@ -141,7 +151,7 @@ wrangler.jsonc          Cloudflare Workers static-assets config
 npm test
 ```
 
-The tests check the sieve (including the 1,000,000th prime), the segment data, the classic Ulam layout at 90°, the polar incremental rotation against a direct computation, URL-hash parsing, and the Prime search views (prime counts, Li(x), the partition formula, and that every view draws). They need Node 20+ and nothing else.
+The tests check the sieve (including the 1,000,000th prime), the segment data, the classic Ulam layout at 90°, the polar incremental rotation against a direct computation, URL-hash parsing, and the Prime search views (prime counts, Li(x), the partition formula, and that every view draws), and that the standalone build is self-contained. They need Node 20+ and nothing else.
 
 ## Deploying
 

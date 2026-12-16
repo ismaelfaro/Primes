@@ -17,7 +17,7 @@ export const MODE = {
 };
 
 /** Views of the "Prime search" tab, in menu order (drawn in views.js). */
-export const VIZ = ['sieve', 'count', 'gaps', 'race', 'digits', 'goldbach', 'zeta', 'crystal', 'satotate', 'gauss', 'partitions', 'progressions'];
+export const VIZ = ['sieve', 'count', 'gaps', 'race', 'digits', 'goldbach', 'zeta', 'crystal', 'satotate', 'gauss', 'partitions', 'progressions', 'helix'];
 
 export const defaults = () => ({
   mode: 'ulam',

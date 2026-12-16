@@ -1,4 +1,4 @@
-// The twelve animated views of the "Prime search" tab: how primes are found, their hidden biases, and
+// The thirteen animated views of the "Prime search" tab: how primes are found, their hidden biases, and
 // results from recent research. Each view draws one frame on a 2D context it is handed, so this module
 // has no DOM and also loads in Node (tests).
 import {fmtInt} from './util.js';
@@ -8,9 +8,9 @@ import {S} from './state.js';
 const LABFONT = 'ui-monospace,"SF Mono","DejaVu Sans Mono",Menlo,Consolas,monospace';
 const INKA = a => `rgba(243,238,228,${a})`;
 
-/** Progress of the view on screen. t: seconds played; sv: sieve grid; gn/hist: gap histogram; st: state of the other views. */
-export const lab = {run: true, t: 0, sv: null, gn: 0, hist: new Uint32Array(160), st: null};
-export function resetLab() { lab.t = 0; lab.sv = null; lab.gn = 0; lab.hist.fill(0); lab.st = null; lab.run = true; }
+/** Progress of the view on screen. t: seconds played; sv: sieve grid; gn/hist: gap histogram; hx: static helix controls; st: state of the other views. */
+export const lab = {run: true, t: 0, sv: null, gn: 0, hist: new Uint32Array(160), hx: {k: 3, n: 60, tilt: 34, roll: 0.35}, st: null};
+export function resetLab() { lab.t = 0; lab.sv = null; lab.gn = 0; lab.hist.fill(0); lab.hx = {k: 3, n: 60, tilt: 34, roll: 0.35}; lab.st = null; lab.run = true; }
 
 let lx = null, dpr = 1;               // context and pixel ratio of the frame being drawn
 
@@ -318,16 +318,17 @@ function labPartitions(box) {
 }
 
 // --- Progressions (Green and Tao, 2004): there are arithmetic progressions of primes of any length.
-const PROGS = [[3, 2, 3], [5, 6, 5], [7, 30, 6], [7, 150, 7], [199, 210, 10]];
+const PROGS = [[3, 2, 3], [5, 6, 5], [7, 30, 6], [7, 150, 7], [199, 210, 10]];   // [first prime, step, length]
+const PROG_HUES = ['#7fd4ff', '#9be28a', '#f08fc0', '#c9a6ff', '#ffb347'];
 function labProgressions(box, dt) {
   // Each progression has its own row and stays on screen; the shared scale grows to fit the longest one.
-  const st = lab.st || (lab.st = {xm: 12}), HUES = ['#7fd4ff', '#9be28a', '#f08fc0', '#c9a6ff', '#ffb347'];
+  const st = lab.st || (lab.st = {xm: 12});
   const k = Math.min(PROGS.length - 1, Math.floor(lab.t / 4)), end = PROGS[k][0] + PROGS[k][1] * (PROGS[k][2] - 1);
   st.xm += (end * 1.08 - st.xm) * Math.min(1, dt * 3);
   const XM = st.xm, px = v => box.x + v / XM * box.w, rowH = box.h / PROGS.length;
   lx.font = `${11 * dpr}px ${LABFONT}`;
   for (let r = 0; r <= k; r++) {
-    const [a, d, len] = PROGS[r], y = box.y + rowH * (r + 0.72), col = HUES[r];
+    const [a, d, len] = PROGS[r], y = box.y + rowH * (r + 0.72), col = PROG_HUES[r];
     const shown = r < k ? len : Math.min(len, 1 + Math.floor((lab.t - k * 4) * 3.2));
     lx.fillStyle = INKA(.13); lx.fillRect(box.x, y, box.w, dpr);
     lx.fillStyle = INKA(.32);
@@ -348,8 +349,220 @@ function labProgressions(box, dt) {
     `${len} primes in a row, ${d} apart, starting at ${a}`);
 }
 
+// --- Prime helix interference: static 3D circular helices around the number line, one per prime p.
+// Each helix has constant radius and pierces the exact integer multiples of p (2p, 3p, 4p, ...).
+// Beneath the helices, their wave interference drops to 0 at every hit composite and peaks at every
+// "hole" (integers missed by all active helices). Below p_next^2 every hole is guaranteed to be a new prime.
+const HELIX_COLS = ['#5ec8ff', '#7ee081', '#c792ff', '#4be3d6', '#f48fb1', '#8ea8ff', '#a8e063', '#e89df5'];
+function labHelix(box) {
+  const {k: K, n: N, tilt, roll} = lab.hx;
+  const active = P.slice(0, K), pNext = P[K], horizon = pNext * pNext;
+  const px = v => box.x + ((v - 1) / (N - 1)) * box.w, unit = box.w / (N - 1);
+
+  // Split vertically: top = 3D helices around the number line, bottom = interference & hole detector.
+  const y0 = box.y + box.h * 0.33, hTop = box.h * 0.27;
+  const iTop = box.y + box.h * 0.65, iBot = box.y + box.h - 52 * dpr, iH = Math.max(40 * dpr, iBot - iTop);
+  const tiltRad = tilt * Math.PI / 180, sx = 0.54 * Math.sin(tiltRad), sy = 0.2 * Math.sin(tiltRad);
+  const cR = Math.cos(roll), sR = Math.sin(roll);
+
+  // Classify every integer 1..N as active seed prime, hit composite, guaranteed prime hole, or slip-through composite hole.
+  const holes = [];
+  let nGuaranteed = 0, nSlip = 0, firstSlip = 0;
+  for (let n = 2; n <= N; n++) {
+    let hit = false;
+    for (let i = 0; i < K; i++) if (n > active[i] && n % active[i] === 0) { hit = true; break; }
+    if (!hit && n > active[K - 1]) {
+      const prime = isSmallPrime[n] === 1;
+      holes.push({n, prime, safe: n < horizon});
+      if (n < horizon) nGuaranteed++;
+      else if (!prime) { nSlip++; if (!firstSlip) firstSlip = n; }
+    }
+  }
+
+  // 3D point for helix i (prime p) at continuous value x >= p.
+  // Tangent circular helix (y = R sin θ, z = R(cos θ − 1)) passes through (kp, 0, 0) for every multiple kp
+  // regardless of 3D tilt or roll, while maintaining constant radius (a true 3D corkscrew, never pinched).
+  const radiusOf = i => hTop * Math.min(0.84, 0.25 + 0.085 * i);
+  const project = (x, p, R) => {
+    const th = 2 * Math.PI * (x - p) / p, yL = R * Math.sin(th), zL = R * (Math.cos(th) - 1);
+    const yr = yL * cR - zL * sR, zr = yL * sR + zL * cR;
+    return [px(x) + sx * zr, y0 - yr - sy * zr, Math.cos(th)];   // depth u = cos(θ) ∈ [-1, 1]
+  };
+
+  // Helper to draw back (u < 0) or front (u >= 0) half-coils of all active helices.
+  const drawHelices = front => {
+    const stepsPerTurn = 36;
+    for (let i = K - 1; i >= 0; i--) {
+      const p = active[i], R = radiusOf(i), col = HELIX_COLS[i % HELIX_COLS.length];
+      const turns = (N - p) / p;
+      const total = Math.max(stepsPerTurn, Math.ceil(turns * stepsPerTurn));
+      lx.lineCap = 'round'; lx.lineJoin = 'round';
+      for (let s = 0; s < total; s++) {
+        const x1 = p + (N - p) * s / total, x2 = p + (N - p) * (s + 1) / total;
+        const p1 = project(x1, p, R), p2 = project(x2, p, R), u = (p1[2] + p2[2]) * 0.5;
+        if ((u >= 0) !== front) continue;
+        lx.beginPath(); lx.moveTo(p1[0], p1[1]); lx.lineTo(p2[0], p2[1]);
+        if (front) {
+          lx.strokeStyle = col;
+          lx.globalAlpha = 0.72 + 0.28 * u;
+          lx.lineWidth = (1.8 + 1.5 * u) * dpr;
+          lx.stroke();
+          if (u > 0.35) {                                    // subtle specular core on nearest front ridge
+            lx.strokeStyle = '#ffffff';
+            lx.globalAlpha = 0.22 * (u - 0.35) / 0.65;
+            lx.lineWidth = 0.85 * dpr;
+            lx.stroke();
+          }
+        } else {
+          lx.strokeStyle = col;
+          lx.globalAlpha = 0.16 + 0.22 * (1 + u);
+          lx.lineWidth = (0.95 + 0.5 * (1 + u)) * dpr;
+          lx.stroke();
+        }
+      }
+    }
+    lx.globalAlpha = 1;
+  };
+
+  // --- Vertical hole beams & horizon marker (behind everything so helices and curves stay crisp)
+  if (horizon <= N) {
+    const hx = px(horizon);
+    lx.save();
+    lx.setLineDash([4 * dpr, 4 * dpr]);
+    lx.strokeStyle = 'rgba(255,107,122,0.45)'; lx.lineWidth = dpr;
+    lx.beginPath(); lx.moveTo(hx, box.y + 4 * dpr); lx.lineTo(hx, iBot); lx.stroke();
+    lx.setLineDash([]);
+    lx.font = `${10 * dpr}px ${LABFONT}`; lx.textAlign = hx > box.x + box.w * 0.8 ? 'right' : 'left';
+    lx.fillStyle = 'rgba(255,107,122,0.85)';
+    lx.fillText(`horizon ${pNext}² = ${horizon}`, hx + (hx > box.x + box.w * 0.8 ? -6 : 6) * dpr, box.y + 14 * dpr);
+    lx.restore();
+  }
+  for (const h of holes) {
+    const x = px(h.n);
+    lx.strokeStyle = h.prime ? 'rgba(255,179,71,0.22)' : 'rgba(255,107,122,0.34)';
+    lx.lineWidth = dpr;
+    lx.beginPath(); lx.moveTo(x, y0); lx.lineTo(x, iBot); lx.stroke();
+  }
+
+  // --- 3D Helices: back coils -> number line -> front coils
+  lx.save(); lx.beginPath(); lx.rect(box.x - 24 * dpr, box.y, box.w + 48 * dpr, iTop - box.y - 6 * dpr); lx.clip();
+  drawHelices(false);
+
+  // Number line rod
+  lx.fillStyle = INKA(.38); lx.fillRect(box.x, y0 - 0.75 * dpr, box.w, 1.5 * dpr);
+  for (let n = 1; n <= N; n++) {
+    const x = px(n);
+    lx.fillStyle = INKA(.24);
+    lx.fillRect(x - 0.5 * dpr, y0 - 3.5 * dpr, dpr, 7 * dpr);
+  }
+  drawHelices(true);
+
+  // Markers on the number line: composite hits (small colored dots), active seed primes (ringed), and detected holes (gold / coral)
+  for (let i = 0; i < K; i++) {
+    const p = active[i], col = HELIX_COLS[i % HELIX_COLS.length];
+    lx.fillStyle = col;
+    for (let m = 2 * p; m <= N; m += p) {
+      lx.beginPath(); lx.arc(px(m), y0, 2.3 * dpr, 0, 7); lx.fill();
+    }
+    // Seed prime p itself (launch point of its helix)
+    lx.beginPath(); lx.arc(px(p), y0, 4.2 * dpr, 0, 7); lx.fill();
+    lx.strokeStyle = '#05060a'; lx.lineWidth = 1.4 * dpr; lx.stroke();
+  }
+  for (const h of holes) {
+    const x = px(h.n);
+    if (h.prime) {
+      lx.fillStyle = '#ffb347';
+      lx.beginPath(); lx.arc(x, y0, 4.4 * dpr, 0, 7); lx.fill();
+      lx.strokeStyle = 'rgba(255,179,71,0.45)'; lx.lineWidth = 2.2 * dpr;
+      lx.beginPath(); lx.arc(x, y0, 7.2 * dpr, 0, 7); lx.stroke();
+    } else {
+      lx.strokeStyle = '#ff6b7a'; lx.lineWidth = 2 * dpr;
+      lx.beginPath(); lx.arc(x, y0, 5.2 * dpr, 0, 7); lx.stroke();
+    }
+  }
+  lx.restore();
+
+  // --- Bottom panel: Interference signal & hole detection
+  lx.strokeStyle = INKA(.18); lx.lineWidth = dpr;
+  lx.beginPath(); lx.moveTo(box.x, iBot); lx.lineTo(box.x + box.w, iBot); lx.stroke();
+  lx.font = `${10 * dpr}px ${LABFONT}`; lx.textAlign = 'left';
+  lx.fillStyle = INKA(.55);
+  lx.fillText('INTERFERENCE  ·  gold = hole detector Π|sin(πx/p)|^(1/k)   ·   blue = additive wave Σ cos(2πx/p)', box.x, iTop - 8 * dpr);
+
+  const samples = Math.min(1800, Math.max(400, Math.round(box.w / dpr * 1.5)));
+  // 1) Additive wave interference (peaks where multiple helices constructively hit composites)
+  lx.beginPath();
+  for (let s = 0; s <= samples; s++) {
+    const x = 1 + (N - 1) * s / samples;
+    let sum = 0;
+    for (let i = 0; i < K; i++) sum += 0.5 * (1 + Math.cos(2 * Math.PI * x / active[i]));
+    const y = iBot - (sum / K) * iH * 0.82;
+    s ? lx.lineTo(px(x), y) : lx.moveTo(px(x), y);
+  }
+  lx.strokeStyle = 'rgba(127,212,255,0.34)'; lx.lineWidth = 1.2 * dpr; lx.stroke();
+
+  // 2) Multiplicative hole-interference curve: identically 0 at every hit composite, bright peaks at holes
+  const holeVal = x => {
+    let prod = 1;
+    for (let i = 0; i < K; i++) { const s = Math.sin(Math.PI * x / active[i]); prod *= s * s; }
+    return prod ** (1 / K);
+  };
+  lx.beginPath(); lx.moveTo(box.x, iBot);
+  for (let s = 0; s <= samples; s++) {
+    const x = 1 + (N - 1) * s / samples;
+    lx.lineTo(px(x), iBot - holeVal(x) * iH);
+  }
+  lx.lineTo(box.x + box.w, iBot); lx.closePath();
+  lx.fillStyle = 'rgba(255,179,71,0.14)'; lx.fill();
+  lx.beginPath();
+  for (let s = 0; s <= samples; s++) {
+    const x = 1 + (N - 1) * s / samples;
+    const y = iBot - holeVal(x) * iH;
+    s ? lx.lineTo(px(x), y) : lx.moveTo(px(x), y);
+  }
+  lx.strokeStyle = '#ffb347'; lx.lineWidth = 1.6 * dpr; lx.stroke();
+
+  // Mark every integer hole peak & label cleanly without overlap
+  lx.font = `${10.5 * dpr}px ${LABFONT}`; lx.textAlign = 'center';
+  let lastLbl = -1e9;
+  for (const h of holes) {
+    const x = px(h.n), y = iBot - holeVal(h.n) * iH;
+    lx.fillStyle = h.prime ? '#ffb347' : '#ff6b7a';
+    lx.beginPath(); lx.arc(x, y, 3.2 * dpr, 0, 7); lx.fill();
+    if (x - lastLbl > 20 * dpr) {
+      lx.fillText(h.n, x, iBot + 15 * dpr);
+      lastLbl = x;
+    }
+  }
+  // Also label active seed primes along the bottom axis in their helix colors
+  let lastSeed = -1e9;
+  for (let i = 0; i < K; i++) {
+    const x = px(active[i]);
+    if (x - lastSeed > 14 * dpr) {
+      lx.fillStyle = HELIX_COLS[i % HELIX_COLS.length];
+      lx.fillText(active[i], x, iBot + 15 * dpr);
+      lastSeed = x;
+    }
+  }
+
+  // Legend (top-right): active prime helices
+  lx.font = `${11 * dpr}px ${LABFONT}`; lx.textAlign = 'right';
+  for (let i = 0; i < K; i++) {
+    lx.fillStyle = HELIX_COLS[i % HELIX_COLS.length];
+    lx.fillText(`helix p = ${active[i]}`, box.x + box.w, box.y + (14 + 16 * i) * dpr);
+  }
+
+  const slipNote = nSlip
+    ? ` · ${nSlip} slip-through${nSlip > 1 ? 's' : ''} (${firstSlip})`
+    : ` · 0 slip-throughs`;
+  labTitle(box,
+    'PRIME HELIX INTERFERENCE · each prime launches a 3D helix hitting its multiples; untouched holes reveal new primes',
+    `helices ${active.join(', ')} · ${nGuaranteed} guaranteed primes (< ${pNext}² = ${horizon})${slipNote}`);
+}
+
 /** Keys match VIZ in state.js. */
 export const VIEWS = {
   sieve: labSieve, count: labCount, gaps: labGaps, race: labRace, digits: labDigits, goldbach: labGoldbach,
-  zeta: labZeta, crystal: labCrystal, satotate: labSatoTate, gauss: labGauss, partitions: labPartitions, progressions: labProgressions
+  zeta: labZeta, crystal: labCrystal, satotate: labSatoTate, gauss: labGauss, partitions: labPartitions, progressions: labProgressions,
+  helix: labHelix
 };

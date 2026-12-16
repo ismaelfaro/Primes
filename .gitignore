@@ -5,6 +5,9 @@
 .dev.vars
 .env*
 
+# Standalone page (npm run build)
+dist/
+
 # Dependencies
 node_modules/
 
