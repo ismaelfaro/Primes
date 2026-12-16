@@ -1,4 +1,4 @@
-# Primes
+# Prime numbers
 
 An interactive art piece: up to **one million prime numbers** drawn as dots on a spiral whose turning angle you can change, animate, or tie to the clock. It runs in the browser with WebGL, has no dependencies and needs no build step.
 
@@ -22,7 +22,7 @@ A second tab, next to the spiral, with thirteen views:
 
 - **Finding primes:** the sieve of Eratosthenes, counting the primes (π(x) against x / ln x and Li(x)), gaps between primes.
 - **Hidden biases:** the prime race (Chebyshev), last digits of consecutive primes (Lemke Oliver & Soundararajan), Goldbach's comet.
-- **Research frontier:** zeta zeros, primes as a crystal (Torquato), Sato–Tate, Gaussian primes (Green & Sawhney), partitions that detect primes (Craig, van Ittersum & Ono), primes in arithmetic progression (Green & Tao), and a static 3D prime-helix interference sieve where each prime coils around the number line through its multiples and interference peaks reveal the untouched "holes" (new primes).
+- **Research frontier:** zeta zeros, primes as a crystal (Torquato), Sato–Tate, Gaussian primes (Green & Sawhney), partitions that detect primes (Craig, van Ittersum & Ono), primes in arithmetic progression (Green & Tao), and a static 3D prime-helix interference sieve where each prime coils around the number line through its multiples and interference peaks reveal the untouched "holes" (new primes). A "view" slider turns the camera from the side to looking straight down the number line, where every turn of every helix shows as a circle.
 
 ## Running locally
 

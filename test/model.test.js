@@ -117,5 +117,10 @@ test('every Prime search view draws from start to finish', () => {
     for (let i = 0; i < 100; i++) { lab.t += 0.1; drawView(ctx, 1, 1200, 800, 0.1); }
     assert.ok(fills > 0, viz);
   }
+  for (const yaw of [45, 90]) {               // helix view seen from an angle and straight down the axis
+    S.viz = 'helix'; resetLab(); lab.hx.yaw = yaw; fills = 0;
+    drawView(ctx, 1, 1200, 800, 0);
+    assert.ok(fills > 0, `helix at ${yaw}°`);
+  }
   resetLab(); resetState();
 });

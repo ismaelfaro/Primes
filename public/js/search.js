@@ -17,10 +17,12 @@ function syncLabUI() {
   $('labAgain').textContent = isHelix ? 'Reset' : 'Restart';
   $('labColsRow').hidden = S.viz !== 'sieve';
   $('labCols').value = S.cols; $('labColsVal').textContent = S.cols;
-  $('labHxKRow').hidden = $('labHxNRow').hidden = $('labHxTiltRow').hidden = !isHelix;
+  $('labHxKRow').hidden = $('labHxNRow').hidden = $('labHxTiltRow').hidden = $('labHxYawRow').hidden = !isHelix;
   $('labHxK').value = lab.hx.k; $('labHxKVal').textContent = lab.hx.k;
   $('labHxN').value = lab.hx.n; $('labHxNVal').textContent = lab.hx.n;
   $('labHxTilt').value = Math.round(lab.hx.tilt); $('labHxTiltVal').textContent = Math.round(lab.hx.tilt) + '°';
+  const yaw = lab.hx.yaw;
+  $('labHxYaw').value = yaw; $('labHxYawVal').textContent = yaw === 0 ? 'side' : yaw === 90 ? 'end' : yaw + '°';
   labC.style.cursor = isHelix ? 'grab' : 'default';
   $('vizSel').value = S.viz;
 }
@@ -76,4 +78,5 @@ $('labAgain').addEventListener('click', labRestart);
 $('labCols').addEventListener('input', e => { S.cols = +e.target.value; labRestart(); touch(); });
 $('labHxK').addEventListener('input', e => { lab.hx.k = +e.target.value; hxDirty = true; syncLabUI(); });
 $('labHxN').addEventListener('input', e => { lab.hx.n = +e.target.value; hxDirty = true; syncLabUI(); });
+$('labHxYaw').addEventListener('input', e => { lab.hx.yaw = +e.target.value; hxDirty = true; syncLabUI(); });
 $('labHxTilt').addEventListener('input', e => { lab.hx.tilt = +e.target.value; hxDirty = true; syncLabUI(); });

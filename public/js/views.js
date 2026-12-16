@@ -9,8 +9,8 @@ const LABFONT = 'ui-monospace,"SF Mono","DejaVu Sans Mono",Menlo,Consolas,monosp
 const INKA = a => `rgba(243,238,228,${a})`;
 
 /** Progress of the view on screen. t: seconds played; sv: sieve grid; gn/hist: gap histogram; hx: static helix controls; st: state of the other views. */
-export const lab = {run: true, t: 0, sv: null, gn: 0, hist: new Uint32Array(160), hx: {k: 3, n: 60, tilt: 34, roll: 0.35}, st: null};
-export function resetLab() { lab.t = 0; lab.sv = null; lab.gn = 0; lab.hist.fill(0); lab.hx = {k: 3, n: 60, tilt: 34, roll: 0.35}; lab.st = null; lab.run = true; }
+export const lab = {run: true, t: 0, sv: null, gn: 0, hist: new Uint32Array(160), hx: {k: 3, n: 60, tilt: 34, roll: 0.35, yaw: 0}, st: null};
+export function resetLab() { lab.t = 0; lab.sv = null; lab.gn = 0; lab.hist.fill(0); lab.hx = {k: 3, n: 60, tilt: 34, roll: 0.35, yaw: 0}; lab.st = null; lab.run = true; }
 
 let lx = null, dpr = 1;               // context and pixel ratio of the frame being drawn
 
@@ -382,104 +382,124 @@ function labHelix(box) {
   // 3D point for helix i (prime p) at continuous value x >= p.
   // Tangent circular helix (y = R sin θ, z = R(cos θ − 1)) passes through (kp, 0, 0) for every multiple kp
   // regardless of 3D tilt or roll, while maintaining constant radius (a true 3D corkscrew, never pinched).
+  // The camera turns around the vertical by `yaw`: 0° looks at the number line from the side, 90° looks down it
+  // from the end at 1, in perspective, so every turn of every helix shows as a circle through the axis.
   const radiusOf = i => hTop * Math.min(0.84, 0.25 + 0.085 * i);
+  const ya = (lab.hx.yaw || 0) * Math.PI / 180, cY = Math.cos(ya), sY = Math.sin(ya), wEnd = sY * sY;
+  const Lh = box.w / 2, cx = box.x + Lh, Dc = box.w * 0.32;
+  // Looking down the axis the circles would be small: they are enlarged to fill the upper panel, centered on it.
+  // The biggest circle runs from the axis to 2R in the direction set by the roll, so the axis sits off center.
+  const Rmax = radiusOf(K - 1), fill = Math.max(1, ((iTop - 6 * dpr - box.y) / 2 - 8 * dpr) / Rmax), t = wEnd * wEnd;
+  const mag = 1 + (fill - 1) * t, ax = cx + (cx - Rmax * fill * cR - cx) * t, ay = y0 + ((box.y + iTop) / 2 + Rmax * fill * sR - y0) * t;
+  // Model point (x along the axis, yr up, zr toward the side viewer) → [screen x, screen y, scale, nearness along the axis −1…1].
+  const view3 = (x, yr, zr) => {
+    const X = (x - 1) * unit - Lh, zs = zr * cY, s = 1 / (1 + sY * ((X + Lh) * sY + zr * cY) / Dc);
+    return [ax + (X * cY - zr * sY + sx * zs) * s * mag, ay + (-yr - sy * zs) * s * mag, s, 1 - 2 * (X + Lh) / box.w];
+  };
   const project = (x, p, R) => {
     const th = 2 * Math.PI * (x - p) / p, yL = R * Math.sin(th), zL = R * (Math.cos(th) - 1);
-    const yr = yL * cR - zL * sR, zr = yL * sR + zL * cR;
-    return [px(x) + sx * zr, y0 - yr - sy * zr, Math.cos(th)];   // depth u = cos(θ) ∈ [-1, 1]
+    const q = view3(x, yL * cR - zL * sR, yL * sR + zL * cR);
+    q.push(Math.cos(th));                                    // depth around the axis: −1 behind it, 1 in front
+    return q;
   };
 
-  // Helper to draw back (u < 0) or front (u >= 0) half-coils of all active helices.
-  const drawHelices = front => {
-    const stepsPerTurn = 36;
-    for (let i = K - 1; i >= 0; i--) {
-      const p = active[i], R = radiusOf(i), col = HELIX_COLS[i % HELIX_COLS.length];
-      const turns = (N - p) / p;
-      const total = Math.max(stepsPerTurn, Math.ceil(turns * stepsPerTurn));
-      lx.lineCap = 'round'; lx.lineJoin = 'round';
-      for (let s = 0; s < total; s++) {
-        const x1 = p + (N - p) * s / total, x2 = p + (N - p) * (s + 1) / total;
-        const p1 = project(x1, p, R), p2 = project(x2, p, R), u = (p1[2] + p2[2]) * 0.5;
-        if ((u >= 0) !== front) continue;
-        lx.beginPath(); lx.moveTo(p1[0], p1[1]); lx.lineTo(p2[0], p2[1]);
-        if (front) {
-          lx.strokeStyle = col;
-          lx.globalAlpha = 0.72 + 0.28 * u;
-          lx.lineWidth = (1.8 + 1.5 * u) * dpr;
-          lx.stroke();
-          if (u > 0.35) {                                    // subtle specular core on nearest front ridge
-            lx.strokeStyle = '#ffffff';
-            lx.globalAlpha = 0.22 * (u - 0.35) / 0.65;
-            lx.lineWidth = 0.85 * dpr;
-            lx.stroke();
-          }
-        } else {
-          lx.strokeStyle = col;
-          lx.globalAlpha = 0.16 + 0.22 * (1 + u);
-          lx.lineWidth = (0.95 + 0.5 * (1 + u)) * dpr;
-          lx.stroke();
-        }
-      }
-    }
-    lx.globalAlpha = 1;
-  };
-
-  // --- Vertical hole beams & horizon marker (behind everything so helices and curves stay crisp)
+  // --- Vertical hole beams & horizon marker (behind everything so helices and curves stay crisp).
+  // Each beam joins the hole on the number line, wherever the camera puts it, to the same number in the panel below.
+  const beamA = 1 - 0.75 * sY;
   if (horizon <= N) {
-    const hx = px(horizon);
+    const [hx, hy] = view3(horizon, 0, 0), right = hx > box.x + box.w * 0.8;
     lx.save();
     lx.setLineDash([4 * dpr, 4 * dpr]);
     lx.strokeStyle = 'rgba(255,107,122,0.45)'; lx.lineWidth = dpr;
-    lx.beginPath(); lx.moveTo(hx, box.y + 4 * dpr); lx.lineTo(hx, iBot); lx.stroke();
+    lx.beginPath(); lx.moveTo(hx, box.y + 4 * dpr); lx.lineTo(hx, hy); lx.lineTo(px(horizon), iBot); lx.stroke();
     lx.setLineDash([]);
-    lx.font = `${10 * dpr}px ${LABFONT}`; lx.textAlign = hx > box.x + box.w * 0.8 ? 'right' : 'left';
+    lx.font = `${10 * dpr}px ${LABFONT}`; lx.textAlign = right ? 'right' : 'left';
     lx.fillStyle = 'rgba(255,107,122,0.85)';
-    lx.fillText(`horizon ${pNext}² = ${horizon}`, hx + (hx > box.x + box.w * 0.8 ? -6 : 6) * dpr, box.y + 14 * dpr);
+    lx.fillText(`horizon ${pNext}² = ${horizon}`, hx + (right ? -6 : 6) * dpr, box.y + 14 * dpr);
     lx.restore();
   }
   for (const h of holes) {
-    const x = px(h.n);
-    lx.strokeStyle = h.prime ? 'rgba(255,179,71,0.22)' : 'rgba(255,107,122,0.34)';
+    const [x, y] = view3(h.n, 0, 0);
+    lx.strokeStyle = h.prime ? `rgba(255,179,71,${0.22 * beamA})` : `rgba(255,107,122,${0.34 * beamA})`;
     lx.lineWidth = dpr;
-    lx.beginPath(); lx.moveTo(x, y0); lx.lineTo(x, iBot); lx.stroke();
+    lx.beginPath(); lx.moveTo(x, y); lx.lineTo(px(h.n), iBot); lx.stroke();
   }
 
-  // --- 3D Helices: back coils -> number line -> front coils
-  lx.save(); lx.beginPath(); lx.rect(box.x - 24 * dpr, box.y, box.w + 48 * dpr, iTop - box.y - 6 * dpr); lx.clip();
-  drawHelices(false);
-
-  // Number line rod
-  lx.fillStyle = INKA(.38); lx.fillRect(box.x, y0 - 0.75 * dpr, box.w, 1.5 * dpr);
-  for (let n = 1; n <= N; n++) {
-    const x = px(n);
-    lx.fillStyle = INKA(.24);
-    lx.fillRect(x - 0.5 * dpr, y0 - 3.5 * dpr, dpr, 7 * dpr);
-  }
-  drawHelices(true);
-
-  // Markers on the number line: composite hits (small colored dots), active seed primes (ringed), and detected holes (gold / coral)
-  for (let i = 0; i < K; i++) {
-    const p = active[i], col = HELIX_COLS[i % HELIX_COLS.length];
-    lx.fillStyle = col;
-    for (let m = 2 * p; m <= N; m += p) {
-      lx.beginPath(); lx.arc(px(m), y0, 2.3 * dpr, 0, 7); lx.fill();
+  // --- 3D Helices and the number line: every piece sorted far to near, then drawn in that order.
+  // From the side, "far" means behind the axis; looking down it, it means farther along it.
+  const segs = [];
+  for (let i = K - 1; i >= 0; i--) {
+    const p = active[i], R = radiusOf(i), total = Math.max(36, Math.ceil((N - p) / p * 36));
+    let a = project(p, p, R);
+    for (let k = 1; k <= total; k++) {
+      const b = project(p + (N - p) * k / total, p, R), u = (a[4] + b[4]) / 2;
+      segs.push({a, b, i, key: u * (1 - wEnd) + (a[3] + b[3]) / 2 * wEnd});
+      a = b;
     }
-    // Seed prime p itself (launch point of its helix)
-    lx.beginPath(); lx.arc(px(p), y0, 4.2 * dpr, 0, 7); lx.fill();
-    lx.strokeStyle = '#05060a'; lx.lineWidth = 1.4 * dpr; lx.stroke();
+  }
+  for (let n = 1; n < N; n++) {
+    const a = view3(n, 0, 0), b = view3(n + 1, 0, 0);
+    segs.push({a, b, i: -1, key: (a[3] + b[3]) / 2 * wEnd});
+  }
+  segs.sort((p, q) => p.key - q.key);
+
+  lx.save(); lx.beginPath(); lx.rect(box.x - 24 * dpr, box.y, box.w + 48 * dpr, iTop - box.y - 6 * dpr); lx.clip();
+  lx.lineCap = 'round'; lx.lineJoin = 'round';
+  for (const {a, b, i, key: v} of segs) {
+    const sc = Math.sqrt((a[2] + b[2]) / 2);                 // thinner in the distance
+    lx.beginPath(); lx.moveTo(a[0], a[1]); lx.lineTo(b[0], b[1]);
+    if (i < 0) {                                             // number line rod, with a tick at each integer
+      lx.globalAlpha = 1; lx.strokeStyle = INKA(.38); lx.lineWidth = 1.5 * dpr * sc; lx.stroke();
+      lx.fillStyle = INKA(.24); lx.fillRect(a[0] - 0.5 * dpr, a[1] - 3.5 * dpr * sc, dpr, 7 * dpr * sc);
+      continue;
+    }
+    lx.strokeStyle = HELIX_COLS[i % HELIX_COLS.length];
+    if (v >= 0) {
+      lx.globalAlpha = 0.72 + 0.28 * v;
+      lx.lineWidth = (1.8 + 1.5 * v) * dpr * sc;
+      lx.stroke();
+      if (v > 0.35) {                                        // subtle specular core on nearest front ridge
+        lx.strokeStyle = '#ffffff';
+        lx.globalAlpha = 0.22 * (v - 0.35) / 0.65;
+        lx.lineWidth = 0.85 * dpr * sc;
+        lx.stroke();
+      }
+    } else {
+      lx.globalAlpha = 0.16 + 0.22 * (1 + v);
+      lx.lineWidth = (0.95 + 0.5 * (1 + v)) * dpr * sc;
+      lx.stroke();
+    }
+  }
+  lx.globalAlpha = 1;
+
+  // Markers on the number line: composite hits (small colored dots), active seed primes (ringed), and detected holes (gold / coral).
+  // Looking down the axis they all pile up at its center, so they fade there.
+  const dot = n => { const q = view3(n, 0, 0); return [q[0], q[1], 0.45 + 0.55 * q[2]]; };
+  lx.globalAlpha = 1 - 0.65 * wEnd * wEnd;
+  for (let i = 0; i < K; i++) {
+    const p = active[i];
+    lx.fillStyle = HELIX_COLS[i % HELIX_COLS.length];
+    for (let m = 2 * p; m <= N; m += p) {
+      const [x, y, r] = dot(m);
+      lx.beginPath(); lx.arc(x, y, 2.3 * dpr * r, 0, 7); lx.fill();
+    }
+    const [x, y, r] = dot(p);                                // seed prime p itself (launch point of its helix)
+    lx.beginPath(); lx.arc(x, y, 4.2 * dpr * r, 0, 7); lx.fill();
+    lx.strokeStyle = '#05060a'; lx.lineWidth = 1.4 * dpr * r; lx.stroke();
   }
   for (const h of holes) {
-    const x = px(h.n);
+    const [x, y, r] = dot(h.n);
     if (h.prime) {
       lx.fillStyle = '#ffb347';
-      lx.beginPath(); lx.arc(x, y0, 4.4 * dpr, 0, 7); lx.fill();
-      lx.strokeStyle = 'rgba(255,179,71,0.45)'; lx.lineWidth = 2.2 * dpr;
-      lx.beginPath(); lx.arc(x, y0, 7.2 * dpr, 0, 7); lx.stroke();
+      lx.beginPath(); lx.arc(x, y, 4.4 * dpr * r, 0, 7); lx.fill();
+      lx.strokeStyle = 'rgba(255,179,71,0.45)'; lx.lineWidth = 2.2 * dpr * r;
+      lx.beginPath(); lx.arc(x, y, 7.2 * dpr * r, 0, 7); lx.stroke();
     } else {
-      lx.strokeStyle = '#ff6b7a'; lx.lineWidth = 2 * dpr;
-      lx.beginPath(); lx.arc(x, y0, 5.2 * dpr, 0, 7); lx.stroke();
+      lx.strokeStyle = '#ff6b7a'; lx.lineWidth = 2 * dpr * r;
+      lx.beginPath(); lx.arc(x, y, 5.2 * dpr * r, 0, 7); lx.stroke();
     }
   }
+  lx.globalAlpha = 1;
   lx.restore();
 
   // --- Bottom panel: Interference signal & hole detection
